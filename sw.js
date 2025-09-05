@@ -1,18 +1,18 @@
 const CACHE_NAME = 'flashlight-v1';
 const urlsToCache = [
-    '/',
-    '/index.html',
-    '/styles.css',
-    '/app.js',
-    '/manifest.json',
-    '/icons/icon-72x72.png',
-    '/icons/icon-96x96.png',
-    '/icons/icon-128x128.png',
-    '/icons/icon-144x144.png',
-    '/icons/icon-152x152.png',
-    '/icons/icon-192x192.png',
-    '/icons/icon-384x384.png',
-    '/icons/icon-512x512.png'
+    '/torchlight/',
+    '/torchlight/index.html',
+    '/torchlight/styles.css',
+    '/torchlight/app.js',
+    '/torchlight/manifest.json',
+    '/torchlight/icons/icon-72x72.png',
+    '/torchlight/icons/icon-96x96.png',
+    '/torchlight/icons/icon-128x128.png',
+    '/torchlight/icons/icon-144x144.png',
+    '/torchlight/icons/icon-152x152.png',
+    '/torchlight/icons/icon-192x192.png',
+    '/torchlight/icons/icon-384x384.png',
+    '/torchlight/icons/icon-512x512.png'
 ];
 
 // 安裝 Service Worker
@@ -77,7 +77,7 @@ self.addEventListener('fetch', (event) => {
                     .catch(() => {
                         // 如果網路請求失敗，返回預設頁面
                         if (event.request.destination === 'document') {
-                            return caches.match('/index.html');
+                            return caches.match('/torchlight/index.html');
                         }
                     });
             })

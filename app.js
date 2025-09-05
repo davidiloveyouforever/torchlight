@@ -83,7 +83,7 @@ class FlashlightApp {
         
         // 註冊 Service Worker
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js')
+            navigator.serviceWorker.register('/torchlight/sw.js')
                 .then(registration => {
                     console.log('Service Worker 註冊成功:', registration);
                 })

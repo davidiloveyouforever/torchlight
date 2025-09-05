@@ -2,12 +2,12 @@
     "name": "手電筒",
     "short_name": "手電筒",
     "description": "簡單易用的手電筒應用程式",
-    "start_url": "/",
+    "start_url": "/torchlight/",
     "display": "standalone",
     "background_color": "#000000",
     "theme_color": "#000000",
     "orientation": "portrait",
-    "scope": "/",
+    "scope": "/torchlight/",
     "icons": [
         {
             "src": "icons/icon-72x72.png",
