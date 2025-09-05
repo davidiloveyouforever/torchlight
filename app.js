@@ -49,6 +49,12 @@ class FlashlightApp {
             testButton.addEventListener('click', () => this.quickTest());
         }
         
+        // 重置權限按鈕
+        const resetButton = document.getElementById('resetButton');
+        if (resetButton) {
+            resetButton.addEventListener('click', () => this.resetPermissions());
+        }
+        
         // 防止頁面縮放
         document.addEventListener('touchmove', (e) => {
             if (e.touches.length > 1) {
@@ -105,8 +111,20 @@ class FlashlightApp {
                 return;
             }
             
+            console.log('🔍 檢查相機權限...');
+            
             // 檢查相機權限
-            const permission = await navigator.permissions.query({ name: 'camera' });
+            let permission;
+            try {
+                permission = await navigator.permissions.query({ name: 'camera' });
+            } catch (permError) {
+                console.log('無法查詢權限，嘗試直接測試:', permError);
+                // 如果無法查詢權限，直接嘗試獲取相機
+                this.testCameraAccess();
+                return;
+            }
+            
+            console.log('📷 相機權限狀態:', permission.state);
             
             switch (permission.state) {
                 case 'granted':
@@ -117,8 +135,10 @@ class FlashlightApp {
                     this.checkDeviceCapabilities();
                     break;
                 case 'denied':
-                    statusText.textContent = '需要相機權限才能使用手電筒';
+                    statusText.textContent = '相機權限被拒絕，請允許權限';
                     permissionStatus.textContent = '權限被拒絕';
+                    this.showPermissionHelp();
+                    this.showResetButton();
                     break;
                 case 'prompt':
                     statusText.textContent = '點擊按鈕時會請求相機權限';
@@ -128,6 +148,7 @@ class FlashlightApp {
             
             // 監聽權限變化
             permission.addEventListener('change', () => {
+                console.log('📷 權限狀態變化:', permission.state);
                 this.checkPermissions();
             });
             
@@ -135,6 +156,80 @@ class FlashlightApp {
             console.error('檢查權限時發生錯誤:', error);
             statusText.textContent = '無法檢查權限狀態';
             permissionStatus.textContent = '檢查失敗';
+            this.testCameraAccess();
+        }
+    }
+    
+    async testCameraAccess() {
+        console.log('🧪 測試相機訪問...');
+        try {
+            // 嘗試獲取相機權限
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment' }
+            });
+            
+            console.log('✅ 相機訪問成功');
+            stream.getTracks().forEach(track => track.stop());
+            
+            const statusText = document.getElementById('statusText');
+            const permissionStatus = document.getElementById('permissionStatus');
+            statusText.textContent = '相機權限已獲取';
+            permissionStatus.textContent = '權限正常';
+            
+            this.checkDeviceCapabilities();
+            
+        } catch (error) {
+            console.log('❌ 相機訪問失敗:', error);
+            this.handleCameraError(error);
+        }
+    }
+    
+    handleCameraError(error) {
+        const statusText = document.getElementById('statusText');
+        const permissionStatus = document.getElementById('permissionStatus');
+        
+        if (error.name === 'NotAllowedError') {
+            statusText.textContent = '相機權限被拒絕';
+            permissionStatus.textContent = '權限被拒絕';
+            this.showPermissionHelp();
+            this.showResetButton();
+        } else if (error.name === 'NotFoundError') {
+            statusText.textContent = '找不到攝像頭設備';
+            permissionStatus.textContent = '無攝像頭';
+        } else if (error.name === 'NotSupportedError') {
+            statusText.textContent = '不支援相機功能';
+            permissionStatus.textContent = '不支援';
+        } else {
+            statusText.textContent = '相機訪問失敗';
+            permissionStatus.textContent = '訪問失敗';
+        }
+    }
+    
+    showPermissionHelp() {
+        const helpMessage = `
+            <div style="background: #fff3cd; border: 1px solid #ffeaa7; border-radius: 8px; padding: 15px; margin: 10px 0; color: #856404;">
+                <h4 style="margin: 0 0 10px 0;">📷 如何允許相機權限：</h4>
+                <p style="margin: 5px 0;"><strong>Chrome/Edge:</strong> 點擊地址欄左側的鎖頭圖標 → 相機 → 允許</p>
+                <p style="margin: 5px 0;"><strong>Firefox:</strong> 點擊地址欄左側的盾牌圖標 → 權限 → 相機 → 允許</p>
+                <p style="margin: 5px 0;"><strong>Safari:</strong> Safari → 偏好設定 → 網站 → 相機 → 允許</p>
+                <p style="margin: 5px 0;"><strong>手機:</strong> 在瀏覽器設定中允許相機權限</p>
+            </div>
+        `;
+        
+        // 將幫助信息添加到頁面
+        const statusContainer = document.querySelector('.status-container');
+        if (statusContainer && !document.getElementById('permissionHelp')) {
+            const helpDiv = document.createElement('div');
+            helpDiv.id = 'permissionHelp';
+            helpDiv.innerHTML = helpMessage;
+            statusContainer.appendChild(helpDiv);
+        }
+    }
+    
+    showResetButton() {
+        const resetButton = document.getElementById('resetButton');
+        if (resetButton) {
+            resetButton.style.display = 'inline-block';
         }
     }
     
@@ -320,6 +415,44 @@ class FlashlightApp {
         });
     }
     
+    async resetPermissions() {
+        console.log('🔄 重置權限...');
+        this.showMessage('正在重置權限，請稍候...', 'info');
+        
+        try {
+            // 停止現有的相機流
+            if (this.stream) {
+                this.stream.getTracks().forEach(track => track.stop());
+                this.stream = null;
+            }
+            
+            // 重置UI狀態
+            this.isFlashlightOn = false;
+            this.updateUI();
+            
+            // 清除權限幫助信息
+            const helpDiv = document.getElementById('permissionHelp');
+            if (helpDiv) {
+                helpDiv.remove();
+            }
+            
+            // 重新檢查權限
+            await this.checkPermissions();
+            
+            this.showMessage('權限已重置，請重新授權相機權限', 'success');
+            
+            // 隱藏重置按鈕
+            const resetButton = document.getElementById('resetButton');
+            if (resetButton) {
+                resetButton.style.display = 'none';
+            }
+            
+        } catch (error) {
+            console.error('重置權限失敗:', error);
+            this.showMessage('重置權限失敗', 'error');
+        }
+    }
+    
     async quickTest() {
         console.log('🧪 開始快速測試...');
         this.showMessage('正在進行快速測試...', 'info');
@@ -418,7 +551,35 @@ class FlashlightApp {
             }
         } catch (error) {
             console.error('切換手電筒時發生錯誤:', error);
-            this.showMessage('無法控制手電筒，請檢查權限設定', 'error');
+            
+            // 提供更詳細的錯誤信息
+            let errorMessage = '無法控制手電筒';
+            let errorType = 'error';
+            
+            if (error.name === 'NotAllowedError') {
+                errorMessage = '相機權限被拒絕，請允許相機權限';
+                errorType = 'warning';
+            } else if (error.name === 'NotFoundError') {
+                errorMessage = '找不到攝像頭設備';
+                errorType = 'error';
+            } else if (error.name === 'NotSupportedError') {
+                errorMessage = '您的設備不支援手電筒功能';
+                errorType = 'info';
+            } else if (error.name === 'OverconstrainedError') {
+                errorMessage = '相機約束無法滿足';
+                errorType = 'warning';
+            } else if (error.message.includes('權限')) {
+                errorMessage = '權限問題，請檢查瀏覽器設定';
+                errorType = 'warning';
+            }
+            
+            this.showMessage(errorMessage + '，點擊「快速測試」進行診斷', errorType);
+            
+            // 顯示調試按鈕
+            const debugButton = document.getElementById('debugButton');
+            if (debugButton) {
+                debugButton.style.display = 'inline-block';
+            }
         }
     }
     
