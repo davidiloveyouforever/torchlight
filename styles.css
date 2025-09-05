@@ -269,6 +269,28 @@ footer p {
     transform: translateY(0);
 }
 
+.pwa-test-button {
+    background: linear-gradient(145deg, #9c27b0, #7b1fa2);
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 20px;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+
+.pwa-test-button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+}
+
+.pwa-test-button:active {
+    transform: translateY(0);
+}
+
 /* 響應式設計 */
 @media (max-width: 480px) {
     .container {

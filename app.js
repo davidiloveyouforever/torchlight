@@ -55,6 +55,12 @@ class FlashlightApp {
             resetButton.addEventListener('click', () => this.resetPermissions());
         }
         
+        // PWA測試按鈕
+        const pwaTestButton = document.getElementById('pwaTestButton');
+        if (pwaTestButton) {
+            pwaTestButton.addEventListener('click', () => this.testPWAFeatures());
+        }
+        
         // 防止頁面縮放
         document.addEventListener('touchmove', (e) => {
             if (e.touches.length > 1) {
@@ -74,8 +80,14 @@ class FlashlightApp {
     }
     
     setupPWA() {
+        console.log('🔧 設置PWA功能...');
+        
+        // 檢查PWA支援
+        this.checkPWASupport();
+        
         // 監聽 beforeinstallprompt 事件
         window.addEventListener('beforeinstallprompt', (e) => {
+            console.log('📱 PWA安裝提示已觸發');
             e.preventDefault();
             this.deferredPrompt = e;
             this.showInstallButton();
@@ -83,9 +95,13 @@ class FlashlightApp {
         
         // 監聽 appinstalled 事件
         window.addEventListener('appinstalled', () => {
+            console.log('✅ PWA已安裝');
             this.hideInstallButton();
             this.showMessage('應用程式已成功安裝！', 'success');
         });
+        
+        // 檢查是否已經安裝
+        this.checkIfInstalled();
         
         // 註冊 Service Worker
         if ('serviceWorker' in navigator) {
@@ -96,6 +112,104 @@ class FlashlightApp {
                 .catch(error => {
                     console.log('Service Worker 註冊失敗:', error);
                 });
+        }
+    }
+    
+    checkPWASupport() {
+        console.log('🔍 檢查PWA支援...');
+        
+        const isSupported = 'serviceWorker' in navigator && 
+                           'PushManager' in window && 
+                           window.matchMedia('(display-mode: standalone)').matches === false;
+        
+        console.log('PWA支援狀態:', isSupported);
+        
+        if (!isSupported) {
+            console.log('⚠️ PWA功能不完整支援');
+            this.showPWANotSupportedMessage();
+        }
+    }
+    
+    checkIfInstalled() {
+        // 檢查是否已經以PWA模式運行
+        if (window.matchMedia('(display-mode: standalone)').matches) {
+            console.log('✅ 應用程式已安裝並以PWA模式運行');
+            this.hideInstallButton();
+            return;
+        }
+        
+        // 檢查是否在iOS Safari中
+        if (this.isIOS() && this.isInStandaloneMode()) {
+            console.log('✅ iOS PWA模式已啟用');
+            this.hideInstallButton();
+            return;
+        }
+        
+        // 如果支援PWA但沒有安裝提示，顯示手動安裝說明
+        setTimeout(() => {
+            if (!this.deferredPrompt && !this.isInstalled()) {
+                this.showManualInstallInstructions();
+            }
+        }, 3000);
+    }
+    
+    isIOS() {
+        return /iPad|iPhone|iPod/.test(navigator.userAgent);
+    }
+    
+    isInStandaloneMode() {
+        return window.navigator.standalone === true;
+    }
+    
+    isInstalled() {
+        return window.matchMedia('(display-mode: standalone)').matches || 
+               (this.isIOS() && this.isInStandaloneMode());
+    }
+    
+    showPWANotSupportedMessage() {
+        const statusText = document.getElementById('statusText');
+        if (statusText) {
+            statusText.textContent = 'PWA功能不完整支援，但仍可使用手電筒功能';
+        }
+    }
+    
+    showManualInstallInstructions() {
+        console.log('📱 顯示手動安裝說明');
+        
+        const installInstructions = document.createElement('div');
+        installInstructions.id = 'installInstructions';
+        installInstructions.style.cssText = `
+            background: #e3f2fd;
+            border: 1px solid #2196f3;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 10px 0;
+            color: #1976d2;
+        `;
+        
+        let instructions = '';
+        
+        if (this.isIOS()) {
+            instructions = `
+                <h4 style="margin: 0 0 10px 0;">📱 iOS安裝方法：</h4>
+                <p style="margin: 5px 0;">1. 點擊Safari底部的分享按鈕</p>
+                <p style="margin: 5px 0;">2. 選擇「加入主畫面」</p>
+                <p style="margin: 5px 0;">3. 點擊「加入」完成安裝</p>
+            `;
+        } else {
+            instructions = `
+                <h4 style="margin: 0 0 10px 0;">📱 Android安裝方法：</h4>
+                <p style="margin: 5px 0;">1. 點擊Chrome瀏覽器選單（三個點）</p>
+                <p style="margin: 5px 0;">2. 選擇「安裝應用程式」或「加入主畫面」</p>
+                <p style="margin: 5px 0;">3. 確認安裝</p>
+            `;
+        }
+        
+        installInstructions.innerHTML = instructions;
+        
+        const statusContainer = document.querySelector('.status-container');
+        if (statusContainer && !document.getElementById('installInstructions')) {
+            statusContainer.appendChild(installInstructions);
         }
     }
     
@@ -451,6 +565,136 @@ class FlashlightApp {
             console.error('重置權限失敗:', error);
             this.showMessage('重置權限失敗', 'error');
         }
+    }
+    
+    async testPWAFeatures() {
+        console.log('🧪 開始PWA功能測試...');
+        this.showMessage('正在測試PWA功能...', 'info');
+        
+        let testResults = '=== PWA功能測試報告 ===\n\n';
+        
+        try {
+            // 測試1: Service Worker支援
+            const swSupported = 'serviceWorker' in navigator;
+            testResults += `Service Worker支援: ${swSupported ? '✅' : '❌'}\n`;
+            
+            // 測試2: Manifest支援
+            const manifestSupported = 'serviceWorker' in navigator;
+            testResults += `Manifest支援: ${manifestSupported ? '✅' : '❌'}\n`;
+            
+            // 測試3: 安裝提示支援
+            const installPromptSupported = !!this.deferredPrompt;
+            testResults += `安裝提示支援: ${installPromptSupported ? '✅' : '❌'}\n`;
+            
+            // 測試4: 是否已安裝
+            const isInstalled = this.isInstalled();
+            testResults += `已安裝狀態: ${isInstalled ? '✅' : '❌'}\n`;
+            
+            // 測試5: 顯示模式
+            const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
+            testResults += `獨立模式: ${isStandalone ? '✅' : '❌'}\n`;
+            
+            // 測試6: iOS特殊檢查
+            if (this.isIOS()) {
+                const isIOSStandalone = this.isInStandaloneMode();
+                testResults += `iOS獨立模式: ${isIOSStandalone ? '✅' : '❌'}\n`;
+            }
+            
+            // 測試7: HTTPS檢查
+            const isHTTPS = location.protocol === 'https:' || location.hostname === 'localhost';
+            testResults += `HTTPS環境: ${isHTTPS ? '✅' : '❌'}\n`;
+            
+            testResults += '\n=== 建議操作 ===\n';
+            
+            if (!installPromptSupported && !isInstalled) {
+                testResults += '• 嘗試手動安裝方法\n';
+                this.showManualInstallInstructions();
+            }
+            
+            if (!isHTTPS) {
+                testResults += '• 使用HTTPS環境以獲得完整PWA功能\n';
+            }
+            
+            if (isInstalled) {
+                testResults += '• PWA已安裝，功能正常\n';
+            }
+            
+            // 顯示測試結果
+            this.showPWATestModal(testResults);
+            
+        } catch (error) {
+            console.error('PWA測試失敗:', error);
+            this.showMessage('PWA測試失敗', 'error');
+        }
+    }
+    
+    showPWATestModal(content) {
+        // 創建PWA測試模態框
+        const modal = document.createElement('div');
+        modal.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0,0,0,0.8);
+            z-index: 10001;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        `;
+        
+        const modalContent = document.createElement('div');
+        modalContent.style.cssText = `
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            max-width: 90vw;
+            max-height: 80vh;
+            overflow-y: auto;
+            position: relative;
+        `;
+        
+        const closeButton = document.createElement('button');
+        closeButton.textContent = '關閉';
+        closeButton.style.cssText = `
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #f44336;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+        `;
+        
+        const pre = document.createElement('pre');
+        pre.style.cssText = `
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            margin-top: 30px;
+        `;
+        pre.textContent = content;
+        
+        closeButton.addEventListener('click', () => {
+            document.body.removeChild(modal);
+        });
+        
+        modalContent.appendChild(closeButton);
+        modalContent.appendChild(pre);
+        modal.appendChild(modalContent);
+        document.body.appendChild(modal);
+        
+        // 點擊背景關閉
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                document.body.removeChild(modal);
+            }
+        });
     }
     
     async quickTest() {
@@ -921,13 +1165,22 @@ class FlashlightApp {
     }
     
     showInstallButton() {
+        console.log('📱 顯示安裝按鈕');
         const installButton = document.getElementById('installButton');
         if (installButton) {
             installButton.style.display = 'inline-block';
+            installButton.textContent = '📱 安裝應用程式';
+        }
+        
+        // 隱藏手動安裝說明
+        const installInstructions = document.getElementById('installInstructions');
+        if (installInstructions) {
+            installInstructions.remove();
         }
     }
     
     hideInstallButton() {
+        console.log('📱 隱藏安裝按鈕');
         const installButton = document.getElementById('installButton');
         if (installButton) {
             installButton.style.display = 'none';
@@ -935,27 +1188,39 @@ class FlashlightApp {
     }
     
     async installPWA() {
+        console.log('📱 開始安裝PWA...');
+        
         if (!this.deferredPrompt) {
-            this.showMessage('安裝提示不可用', 'error');
+            console.log('❌ 沒有可用的安裝提示');
+            this.showMessage('安裝提示不可用，請使用手動安裝方法', 'warning');
+            this.showManualInstallInstructions();
             return;
         }
         
         try {
+            console.log('📱 觸發安裝提示...');
             this.deferredPrompt.prompt();
+            
             const { outcome } = await this.deferredPrompt.userChoice;
+            console.log('📱 用戶選擇:', outcome);
             
             if (outcome === 'accepted') {
                 this.showMessage('安裝已開始...', 'success');
+                console.log('✅ 用戶接受安裝');
             } else {
                 this.showMessage('安裝已取消', 'info');
+                console.log('❌ 用戶取消安裝');
+                // 顯示手動安裝說明
+                this.showManualInstallInstructions();
             }
             
             this.deferredPrompt = null;
             this.hideInstallButton();
             
         } catch (error) {
-            console.error('安裝PWA時發生錯誤:', error);
-            this.showMessage('安裝失敗，請稍後再試', 'error');
+            console.error('❌ 安裝PWA時發生錯誤:', error);
+            this.showMessage('安裝失敗，請使用手動安裝方法', 'error');
+            this.showManualInstallInstructions();
         }
     }
     
