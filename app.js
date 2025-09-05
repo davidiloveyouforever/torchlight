@@ -1,0 +1,863 @@
+class FlashlightApp {
+    constructor() {
+        this.isFlashlightOn = false;
+        this.stream = null;
+        this.deferredPrompt = null;
+        
+        this.init();
+    }
+    
+    async init() {
+        console.log('🔦 手電筒應用程式初始化中...');
+        this.setupEventListeners();
+        this.setupPWA();
+        await this.checkPermissions();
+        this.updateUI();
+        
+        // 顯示調試按鈕
+        const debugButton = document.getElementById('debugButton');
+        if (debugButton) {
+            debugButton.style.display = 'inline-block';
+        }
+        
+        console.log('✅ 手電筒應用程式初始化完成');
+    }
+    
+    setupEventListeners() {
+        const flashlightButton = document.getElementById('flashlightButton');
+        const installButton = document.getElementById('installButton');
+        
+        flashlightButton.addEventListener('click', () => this.toggleFlashlight());
+        flashlightButton.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            this.toggleFlashlight();
+        });
+        
+        if (installButton) {
+            installButton.addEventListener('click', () => this.installPWA());
+        }
+        
+        // 調試按鈕
+        const debugButton = document.getElementById('debugButton');
+        if (debugButton) {
+            debugButton.addEventListener('click', () => this.showDebugInfo());
+        }
+        
+        // 快速測試按鈕
+        const testButton = document.getElementById('testButton');
+        if (testButton) {
+            testButton.addEventListener('click', () => this.quickTest());
+        }
+        
+        // 防止頁面縮放
+        document.addEventListener('touchmove', (e) => {
+            if (e.touches.length > 1) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        // 防止雙擊縮放
+        let lastTouchEnd = 0;
+        document.addEventListener('touchend', (e) => {
+            const now = (new Date()).getTime();
+            if (now - lastTouchEnd <= 300) {
+                e.preventDefault();
+            }
+            lastTouchEnd = now;
+        }, false);
+    }
+    
+    setupPWA() {
+        // 監聽 beforeinstallprompt 事件
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            this.deferredPrompt = e;
+            this.showInstallButton();
+        });
+        
+        // 監聽 appinstalled 事件
+        window.addEventListener('appinstalled', () => {
+            this.hideInstallButton();
+            this.showMessage('應用程式已成功安裝！', 'success');
+        });
+        
+        // 註冊 Service Worker
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js')
+                .then(registration => {
+                    console.log('Service Worker 註冊成功:', registration);
+                })
+                .catch(error => {
+                    console.log('Service Worker 註冊失敗:', error);
+                });
+        }
+    }
+    
+    async checkPermissions() {
+        const statusText = document.getElementById('statusText');
+        const permissionStatus = document.getElementById('permissionStatus');
+        
+        try {
+            // 檢查是否支援 MediaDevices API
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                statusText.textContent = '您的設備不支援手電筒功能';
+                permissionStatus.textContent = '不支援';
+                return;
+            }
+            
+            // 檢查相機權限
+            const permission = await navigator.permissions.query({ name: 'camera' });
+            
+            switch (permission.state) {
+                case 'granted':
+                    statusText.textContent = '手電筒功能已啟用';
+                    permissionStatus.textContent = '權限已授予';
+                    
+                    // 檢查設備能力
+                    this.checkDeviceCapabilities();
+                    break;
+                case 'denied':
+                    statusText.textContent = '需要相機權限才能使用手電筒';
+                    permissionStatus.textContent = '權限被拒絕';
+                    break;
+                case 'prompt':
+                    statusText.textContent = '點擊按鈕時會請求相機權限';
+                    permissionStatus.textContent = '等待授權';
+                    break;
+            }
+            
+            // 監聽權限變化
+            permission.addEventListener('change', () => {
+                this.checkPermissions();
+            });
+            
+        } catch (error) {
+            console.error('檢查權限時發生錯誤:', error);
+            statusText.textContent = '無法檢查權限狀態';
+            permissionStatus.textContent = '檢查失敗';
+        }
+    }
+    
+    async checkDeviceCapabilities() {
+        try {
+            console.log('檢查設備能力...');
+            
+            // 獲取所有媒體設備
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === 'videoinput');
+            
+            console.log('找到的視頻設備:', videoDevices);
+            
+            // 檢查每個視頻設備的能力
+            for (const device of videoDevices) {
+                console.log(`檢查設備: ${device.label}`);
+                
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            deviceId: { exact: device.deviceId }
+                        }
+                    });
+                    
+                    const videoTrack = stream.getVideoTracks()[0];
+                    const capabilities = videoTrack.getCapabilities();
+                    const settings = videoTrack.getSettings();
+                    
+                    console.log(`設備 ${device.label} 的能力:`, capabilities);
+                    console.log(`設備 ${device.label} 的設置:`, settings);
+                    
+                    // 停止這個測試流
+                    stream.getTracks().forEach(track => track.stop());
+                    
+                    if (capabilities.torch) {
+                        console.log(`設備 ${device.label} 支援手電筒功能`);
+                        this.showMessage(`找到支援手電筒的設備: ${device.label}`, 'success');
+                        
+                        // 顯示調試按鈕
+                        const debugButton = document.getElementById('debugButton');
+                        if (debugButton) {
+                            debugButton.style.display = 'inline-block';
+                        }
+                    }
+                    
+                } catch (error) {
+                    console.log(`無法測試設備 ${device.label}:`, error);
+                }
+            }
+            
+        } catch (error) {
+            console.error('檢查設備能力時發生錯誤:', error);
+        }
+    }
+    
+    async showDebugInfo() {
+        try {
+            let debugInfo = '=== 設備調試信息 ===\n\n';
+            
+            // 瀏覽器信息
+            debugInfo += `瀏覽器: ${navigator.userAgent}\n`;
+            debugInfo += `平台: ${navigator.platform}\n`;
+            debugInfo += `語言: ${navigator.language}\n\n`;
+            
+            // 媒體設備支持
+            debugInfo += `MediaDevices API: ${!!navigator.mediaDevices}\n`;
+            debugInfo += `getUserMedia: ${!!navigator.mediaDevices?.getUserMedia}\n`;
+            debugInfo += `enumerateDevices: ${!!navigator.mediaDevices?.enumerateDevices}\n\n`;
+            
+            // 獲取設備列表
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === 'videoinput');
+            
+            debugInfo += `找到 ${videoDevices.length} 個視頻設備:\n`;
+            videoDevices.forEach((device, index) => {
+                debugInfo += `${index + 1}. ${device.label || '未知設備'}\n`;
+            });
+            
+            debugInfo += '\n=== 詳細設備能力 ===\n';
+            
+            // 檢查每個設備的能力
+            for (const device of videoDevices) {
+                debugInfo += `\n設備: ${device.label || '未知設備'}\n`;
+                
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({
+                        video: {
+                            deviceId: { exact: device.deviceId }
+                        }
+                    });
+                    
+                    const videoTrack = stream.getVideoTracks()[0];
+                    const capabilities = videoTrack.getCapabilities();
+                    const settings = videoTrack.getSettings();
+                    
+                    debugInfo += `- 支援手電筒: ${!!capabilities.torch}\n`;
+                    debugInfo += `- 當前手電筒狀態: ${settings.torch || '未知'}\n`;
+                    debugInfo += `- 支援的解析度: ${capabilities.width?.max || '未知'}x${capabilities.height?.max || '未知'}\n`;
+                    
+                    // 停止測試流
+                    stream.getTracks().forEach(track => track.stop());
+                    
+                } catch (error) {
+                    debugInfo += `- 測試失敗: ${error.message}\n`;
+                }
+            }
+            
+            // 顯示調試信息
+            this.showDebugModal(debugInfo);
+            
+        } catch (error) {
+            console.error('獲取調試信息失敗:', error);
+            this.showMessage('獲取調試信息失敗', 'error');
+        }
+    }
+    
+    showDebugModal(content) {
+        // 創建調試模態框
+        const modal = document.createElement('div');
+        modal.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0,0,0,0.8);
+            z-index: 10001;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        `;
+        
+        const modalContent = document.createElement('div');
+        modalContent.style.cssText = `
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            max-width: 90vw;
+            max-height: 80vh;
+            overflow-y: auto;
+            position: relative;
+        `;
+        
+        const closeButton = document.createElement('button');
+        closeButton.textContent = '關閉';
+        closeButton.style.cssText = `
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #f44336;
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            border-radius: 5px;
+            cursor: pointer;
+        `;
+        
+        const pre = document.createElement('pre');
+        pre.style.cssText = `
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            margin-top: 30px;
+        `;
+        pre.textContent = content;
+        
+        closeButton.addEventListener('click', () => {
+            document.body.removeChild(modal);
+        });
+        
+        modalContent.appendChild(closeButton);
+        modalContent.appendChild(pre);
+        modal.appendChild(modalContent);
+        document.body.appendChild(modal);
+        
+        // 點擊背景關閉
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) {
+                document.body.removeChild(modal);
+            }
+        });
+    }
+    
+    async quickTest() {
+        console.log('🧪 開始快速測試...');
+        this.showMessage('正在進行快速測試...', 'info');
+        
+        try {
+            // 測試1: 檢查基本API支援
+            if (!navigator.mediaDevices) {
+                this.showMessage('❌ 不支援 MediaDevices API', 'error');
+                return;
+            }
+            
+            if (!navigator.mediaDevices.getUserMedia) {
+                this.showMessage('❌ 不支援 getUserMedia', 'error');
+                return;
+            }
+            
+            console.log('✅ 基本API支援正常');
+            
+            // 測試2: 檢查設備列表
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(device => device.kind === 'videoinput');
+            
+            console.log(`📹 找到 ${videoDevices.length} 個視頻設備`);
+            
+            if (videoDevices.length === 0) {
+                this.showMessage('❌ 沒有找到攝像頭設備', 'error');
+                return;
+            }
+            
+            // 測試3: 嘗試獲取相機權限
+            this.showMessage('正在請求相機權限...', 'info');
+            
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment' }
+            });
+            
+            console.log('✅ 相機權限獲取成功');
+            
+            const videoTrack = stream.getVideoTracks()[0];
+            const capabilities = videoTrack.getCapabilities();
+            
+            console.log('🔍 設備能力:', capabilities);
+            
+            // 測試4: 檢查手電筒支援
+            if (capabilities.torch) {
+                console.log('✅ 設備支援手電筒功能');
+                this.showMessage('✅ 設備支援手電筒！可以正常使用', 'success');
+                
+                // 測試5: 嘗試開啟手電筒
+                try {
+                    await videoTrack.applyConstraints({ torch: true });
+                    console.log('✅ 手電筒測試開啟成功');
+                    
+                    // 立即關閉
+                    setTimeout(async () => {
+                        await videoTrack.applyConstraints({ torch: false });
+                        stream.getTracks().forEach(track => track.stop());
+                        console.log('✅ 手電筒測試關閉成功');
+                        this.showMessage('🎉 手電筒功能測試完全正常！', 'success');
+                    }, 1000);
+                    
+                } catch (torchError) {
+                    console.log('❌ 手電筒控制失敗:', torchError);
+                    stream.getTracks().forEach(track => track.stop());
+                    this.showMessage('⚠️ 設備支援手電筒但控制失敗，將使用螢幕模式', 'warning');
+                }
+                
+            } else {
+                console.log('❌ 設備不支援手電筒功能');
+                stream.getTracks().forEach(track => track.stop());
+                this.showMessage('❌ 設備不支援手電筒功能，將使用螢幕模式', 'warning');
+            }
+            
+        } catch (error) {
+            console.error('❌ 快速測試失敗:', error);
+            
+            let errorMsg = '測試失敗';
+            if (error.name === 'NotAllowedError') {
+                errorMsg = '相機權限被拒絕';
+            } else if (error.name === 'NotFoundError') {
+                errorMsg = '找不到攝像頭';
+            } else if (error.name === 'NotSupportedError') {
+                errorMsg = '不支援此功能';
+            }
+            
+            this.showMessage(`❌ ${errorMsg}: ${error.message}`, 'error');
+        }
+    }
+    
+    async toggleFlashlight() {
+        try {
+            if (this.isFlashlightOn) {
+                await this.turnOffFlashlight();
+            } else {
+                await this.turnOnFlashlight();
+            }
+        } catch (error) {
+            console.error('切換手電筒時發生錯誤:', error);
+            this.showMessage('無法控制手電筒，請檢查權限設定', 'error');
+        }
+    }
+    
+    async turnOnFlashlight() {
+        try {
+            console.log('🔦 開始開啟手電筒...');
+            
+            // 首先檢查基本支援
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('瀏覽器不支援 MediaDevices API');
+            }
+            
+            console.log('✅ MediaDevices API 支援正常');
+            
+            // 獲取相機權限 - 使用更簡單的配置
+            this.stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: 'environment'
+                }
+            });
+            
+            console.log('✅ 相機權限已獲取');
+            console.log('📹 視頻軌道數量:', this.stream.getVideoTracks().length);
+            
+            // 獲取視頻軌道
+            const videoTrack = this.stream.getVideoTracks()[0];
+            
+            if (!videoTrack) {
+                throw new Error('無法獲取視頻軌道');
+            }
+            
+            console.log('📹 視頻軌道:', videoTrack.label);
+            
+            // 檢查設備能力
+            const capabilities = videoTrack.getCapabilities();
+            console.log('🔍 設備能力:', capabilities);
+            
+            // 檢查是否支援手電筒
+            if (!capabilities || !capabilities.torch) {
+                console.log('❌ 設備不支援手電筒控制');
+                this.showMessage('您的設備不支援手電筒功能，使用螢幕手電筒模式', 'info');
+                this.showFullscreenLight();
+                return;
+            }
+            
+            console.log('✅ 設備支援手電筒功能');
+            
+            // 嘗試開啟手電筒
+            let torchEnabled = false;
+            
+            try {
+                // 方法1: 直接使用 torch 約束
+                await videoTrack.applyConstraints({ torch: true });
+                console.log('✅ 方法1成功: 直接 torch 約束');
+                torchEnabled = true;
+            } catch (error1) {
+                console.log('❌ 方法1失敗:', error1.message);
+                
+                try {
+                    // 方法2: 使用 advanced 約束
+                    await videoTrack.applyConstraints({
+                        advanced: [{ torch: true }]
+                    });
+                    console.log('✅ 方法2成功: advanced 約束');
+                    torchEnabled = true;
+                } catch (error2) {
+                    console.log('❌ 方法2失敗:', error2.message);
+                    
+                    try {
+                        // 方法3: 重新獲取流並嘗試
+                        this.stream.getTracks().forEach(track => track.stop());
+                        
+                        this.stream = await navigator.mediaDevices.getUserMedia({
+                            video: {
+                                facingMode: 'environment',
+                                torch: true
+                            }
+                        });
+                        
+                        const newTrack = this.stream.getVideoTracks()[0];
+                        await newTrack.applyConstraints({ torch: true });
+                        console.log('✅ 方法3成功: 重新獲取流');
+                        torchEnabled = true;
+                    } catch (error3) {
+                        console.log('❌ 方法3失敗:', error3.message);
+                        throw new Error('所有手電筒開啟方法都失敗');
+                    }
+                }
+            }
+            
+            if (torchEnabled) {
+                // 驗證手電筒狀態
+                setTimeout(() => {
+                    const settings = videoTrack.getSettings();
+                    console.log('🔍 手電筒設置:', settings);
+                    
+                    if (settings.torch === true) {
+                        console.log('✅ 手電筒已成功開啟');
+                        this.showMessage('手電筒已開啟', 'success');
+                    } else {
+                        console.log('⚠️ 手電筒狀態未知，但已嘗試開啟');
+                        this.showMessage('手電筒已嘗試開啟', 'info');
+                    }
+                }, 500);
+                
+                this.isFlashlightOn = true;
+                this.updateUI();
+            }
+            
+        } catch (error) {
+            console.error('❌ 開啟手電筒失敗:', error);
+            
+            // 清理資源
+            if (this.stream) {
+                this.stream.getTracks().forEach(track => track.stop());
+                this.stream = null;
+            }
+            
+            // 顯示錯誤信息並使用備用方案
+            let errorMessage = '無法開啟手電筒';
+            
+            if (error.name === 'NotSupportedError') {
+                errorMessage = '您的設備不支援手電筒功能';
+            } else if (error.name === 'NotAllowedError') {
+                errorMessage = '相機權限被拒絕，請允許相機權限';
+            } else if (error.name === 'NotFoundError') {
+                errorMessage = '找不到後置攝像頭';
+            } else if (error.name === 'OverconstrainedError') {
+                errorMessage = '相機約束無法滿足';
+            } else if (error.message.includes('不支援手電筒控制')) {
+                errorMessage = '設備不支援手電筒控制';
+            }
+            
+            this.showMessage(errorMessage + '，使用螢幕手電筒模式', 'warning');
+            this.showFullscreenLight();
+        }
+    }
+    
+    async turnOffFlashlight() {
+        try {
+            console.log('開始關閉手電筒...');
+            
+            if (this.stream) {
+                const videoTrack = this.stream.getVideoTracks()[0];
+                
+                if (videoTrack) {
+                    // 嘗試多種方式關閉手電筒
+                    try {
+                        // 方法1: 使用 advanced 約束
+                        await videoTrack.applyConstraints({
+                            advanced: [{ torch: false }]
+                        });
+                        console.log('手電筒關閉方法1成功');
+                    } catch (error1) {
+                        console.log('手電筒關閉方法1失敗:', error1);
+                        
+                        try {
+                            // 方法2: 使用 torch 約束
+                            await videoTrack.applyConstraints({
+                                torch: false
+                            });
+                            console.log('手電筒關閉方法2成功');
+                        } catch (error2) {
+                            console.log('手電筒關閉方法2失敗:', error2);
+                        }
+                    }
+                }
+                
+                // 停止所有軌道
+                this.stream.getTracks().forEach(track => {
+                    console.log('停止軌道:', track.label);
+                    track.stop();
+                });
+                this.stream = null;
+            }
+            
+            // 移除螢幕手電筒覆蓋層（如果存在）
+            const lightOverlay = document.getElementById('lightOverlay');
+            if (lightOverlay) {
+                document.body.removeChild(lightOverlay);
+            }
+            
+            this.isFlashlightOn = false;
+            this.updateUI();
+            this.showMessage('手電筒已關閉', 'info');
+            
+        } catch (error) {
+            console.error('關閉手電筒失敗:', error);
+            this.isFlashlightOn = false;
+            this.updateUI();
+            
+            // 強制移除螢幕覆蓋層
+            const lightOverlay = document.getElementById('lightOverlay');
+            if (lightOverlay) {
+                document.body.removeChild(lightOverlay);
+            }
+        }
+    }
+    
+    showFullscreenLight() {
+        console.log('🔦 啟動螢幕手電筒模式');
+        
+        // 移除現有的覆蓋層（如果存在）
+        const existingOverlay = document.getElementById('lightOverlay');
+        if (existingOverlay) {
+            document.body.removeChild(existingOverlay);
+        }
+        
+        // 創建全螢幕白色覆蓋層作為手電筒替代
+        const lightOverlay = document.createElement('div');
+        lightOverlay.id = 'lightOverlay';
+        lightOverlay.style.cssText = `
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: linear-gradient(135deg, #ffffff 0%, #f8f8f8 100%);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            cursor: pointer;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        `;
+        
+        // 創建內容容器
+        const content = document.createElement('div');
+        content.style.cssText = `
+            text-align: center;
+            color: #333;
+        `;
+        
+        // 手電筒圖標
+        const icon = document.createElement('div');
+        icon.style.cssText = `
+            font-size: 4rem;
+            margin-bottom: 20px;
+            animation: pulse 2s infinite;
+        `;
+        icon.textContent = '🔦';
+        
+        // 標題
+        const title = document.createElement('div');
+        title.style.cssText = `
+            font-size: 1.5rem;
+            font-weight: 600;
+            margin-bottom: 10px;
+        `;
+        title.textContent = '螢幕手電筒';
+        
+        // 說明文字
+        const subtitle = document.createElement('div');
+        subtitle.style.cssText = `
+            font-size: 1rem;
+            color: #666;
+            margin-bottom: 30px;
+        `;
+        subtitle.textContent = '點擊任意位置關閉';
+        
+        // 關閉按鈕
+        const closeButton = document.createElement('button');
+        closeButton.style.cssText = `
+            background: #333;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-size: 1rem;
+            font-weight: 500;
+            cursor: pointer;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+        `;
+        closeButton.textContent = '關閉手電筒';
+        
+        // 添加動畫樣式
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes pulse {
+                0% { transform: scale(1); }
+                50% { transform: scale(1.1); }
+                100% { transform: scale(1); }
+            }
+        `;
+        document.head.appendChild(style);
+        
+        // 組裝內容
+        content.appendChild(icon);
+        content.appendChild(title);
+        content.appendChild(subtitle);
+        content.appendChild(closeButton);
+        lightOverlay.appendChild(content);
+        
+        // 事件處理
+        const closeFlashlight = () => {
+            console.log('🔦 關閉螢幕手電筒');
+            document.body.removeChild(lightOverlay);
+            this.isFlashlightOn = false;
+            this.updateUI();
+            this.showMessage('手電筒已關閉', 'info');
+        };
+        
+        lightOverlay.addEventListener('click', closeFlashlight);
+        closeButton.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeFlashlight();
+        });
+        
+        // 防止頁面滾動
+        lightOverlay.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+        }, { passive: false });
+        
+        document.body.appendChild(lightOverlay);
+        this.isFlashlightOn = true;
+        this.updateUI();
+        
+        console.log('✅ 螢幕手電筒已啟動');
+    }
+    
+    updateUI() {
+        const flashlightButton = document.getElementById('flashlightButton');
+        const flashlightIcon = document.getElementById('flashlightIcon');
+        const buttonText = document.getElementById('buttonText');
+        
+        if (this.isFlashlightOn) {
+            flashlightButton.classList.add('active');
+            flashlightIcon.textContent = '🔦';
+            buttonText.textContent = '點擊關閉手電筒';
+        } else {
+            flashlightButton.classList.remove('active');
+            flashlightIcon.textContent = '💡';
+            buttonText.textContent = '點擊開啟手電筒';
+        }
+    }
+    
+    showInstallButton() {
+        const installButton = document.getElementById('installButton');
+        if (installButton) {
+            installButton.style.display = 'inline-block';
+        }
+    }
+    
+    hideInstallButton() {
+        const installButton = document.getElementById('installButton');
+        if (installButton) {
+            installButton.style.display = 'none';
+        }
+    }
+    
+    async installPWA() {
+        if (!this.deferredPrompt) {
+            this.showMessage('安裝提示不可用', 'error');
+            return;
+        }
+        
+        try {
+            this.deferredPrompt.prompt();
+            const { outcome } = await this.deferredPrompt.userChoice;
+            
+            if (outcome === 'accepted') {
+                this.showMessage('安裝已開始...', 'success');
+            } else {
+                this.showMessage('安裝已取消', 'info');
+            }
+            
+            this.deferredPrompt = null;
+            this.hideInstallButton();
+            
+        } catch (error) {
+            console.error('安裝PWA時發生錯誤:', error);
+            this.showMessage('安裝失敗，請稍後再試', 'error');
+        }
+    }
+    
+    showMessage(message, type = 'info') {
+        // 創建臨時消息提示
+        const messageElement = document.createElement('div');
+        messageElement.style.cssText = `
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: ${type === 'success' ? '#4CAF50' : type === 'error' ? '#f44336' : '#2196F3'};
+            color: white;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-weight: 500;
+            z-index: 10000;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+            animation: slideIn 0.3s ease;
+        `;
+        messageElement.textContent = message;
+        
+        // 添加動畫樣式
+        const style = document.createElement('style');
+        style.textContent = `
+            @keyframes slideIn {
+                from { transform: translateX(-50%) translateY(-100%); opacity: 0; }
+                to { transform: translateX(-50%) translateY(0); opacity: 1; }
+            }
+        `;
+        document.head.appendChild(style);
+        
+        document.body.appendChild(messageElement);
+        
+        // 3秒後自動移除
+        setTimeout(() => {
+            if (messageElement.parentNode) {
+                messageElement.parentNode.removeChild(messageElement);
+            }
+        }, 3000);
+    }
+}
+
+// 當頁面加載完成後初始化應用程式
+document.addEventListener('DOMContentLoaded', () => {
+    new FlashlightApp();
+});
+
+// 處理頁面可見性變化
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        // 頁面隱藏時關閉手電筒
+        const app = window.flashlightApp;
+        if (app && app.isFlashlightOn) {
+            app.turnOffFlashlight();
+        }
+    }
+});
+
+// 處理頁面卸載
+window.addEventListener('beforeunload', () => {
+    const app = window.flashlightApp;
+    if (app && app.isFlashlightOn) {
+        app.turnOffFlashlight();
+    }
+});
